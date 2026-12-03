@@ -30,22 +30,33 @@ if (-not $isAdmin) {
 Write-Host ''
 Say 'ZeroStackLabs - instalacao' 'White'
 # Token do tecnico: digitado oculto, so fica em memoria nesta janela e nunca e gravado nem impresso.
-$sec = Read-Host '  Token de acesso do tecnico' -AsSecureString
-$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-try { $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-if (-not $token) { Say 'Nenhum token informado.' 'Red'; return }
+# No console classico, Ctrl+V num campo oculto entra como 1 caractere: confere o formato antes de ir ao GitHub.
+Say 'Cole o token com o botao DIREITO do mouse e aperte Enter.' 'Yellow'
+$token = $null
+for ($try = 1; $try -le 3 -and -not $token; $try++) {
+    $sec = Read-Host '  Token de acesso do tecnico' -AsSecureString
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try { $t = "$([Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr))".Trim() } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    if ($t -match '^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$') { $token = $t }
+    else { Say "Isso nao parece um token ($($t.Length) caracteres; um token comeca com github_pat_). Cole com o botao direito." 'Red' }
+    $t = $null
+}
+if (-not $token) { Say 'Token nao informado.' 'Red'; return }
 $auth = @{ 'User-Agent' = 'zerostacklabs-installer'; 'Authorization' = "Bearer $token"; 'X-GitHub-Api-Version' = '2022-11-28' }
 $token = $null
 
 function Explain($err) {
     $code = 0
     try { $code = [int]$err.Exception.Response.StatusCode } catch {}
-    switch ($code) {
+    $gh = ''
+    try { $gh = " (GitHub: $(($err.ErrorDetails.Message | ConvertFrom-Json).message))" } catch {}
+    $msg = switch ($code) {
         401 { 'Token invalido ou expirado. Peca um token novo ao responsavel.' }
         404 { 'O token nao tem acesso as releases (confira: repositorio ZeroStackLabs, Contents: Read-only) ou ainda nao ha release.' }
-        403 { 'Acesso negado pelo GitHub (limite de requisicoes ou token sem permissao). Tente de novo em alguns minutos.' }
+        403 { 'Token sem permissao para as releases: no token, Repository permissions > Contents deve ser Read-only.' }
         default { "Nao foi possivel falar com o GitHub: $($err.Exception.Message)" }
     }
+    "$msg$gh"
 }
 
 Say 'Procurando a versao mais recente...'
